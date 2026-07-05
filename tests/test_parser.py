@@ -134,9 +134,28 @@ add("close this pane", "kill-pane", pane=CURRENT)
 add("kill this window", "kill-window", window=CURRENT)
 add("rename this window logs", "rename-window", name="logs", window=CURRENT)
 
+# --- v0.2: 'into' targets, create-and-move, keyword spelling correction ----
+add("move this window into Dev", "move-window",
+    target_session="Dev", window=CURRENT, source_session=CURRENT)
+add("move window 2 into logs", "move-window", target_session="logs", window="2")
+add("send window 3 into monitor", "move-window", target_session="monitor", window="3")
+add("move this window into new session called John", "move-window-new-session",
+    name="John", window=CURRENT)
+add("move current window into new session named api", "move-window-new-session",
+    name="api")
+# spelling correction on keywords (not just session names)
+add("slit vertically", "split-window", direction="h")
+add("creat session api", "new-session", name="api")
+add("new sesison api", "new-session", name="api")
+add("kill sesison old", "kill-session", session="old")
+add("atach dev", "attach-session", session="dev")
+add("rename sesison backend", "rename-session", name="backend")
+add("clos pane 2", "kill-pane", pane="2")
+
 # --- clarify (must ask, not guess) -----------------------------------------
 CLARIFY = ["", "   ", "asdfqwer", "do something cool", "move window 2",
-           "move", "swap windows", "resize pane"]
+           "move", "swap windows", "resize pane",
+           "move this Dev.2 into new session john", "move this into that"]
 
 
 @pytest.mark.parametrize("text,action,fields", CASES)

@@ -20,6 +20,9 @@ Priority order (from the spec): **offline, fast, zero API calls, deterministic,
 extensible, safe.** An LLM would violate the first four. A regex/grammar parser
 nails all of them and is a better fit for a Raspberry Pi than a language model:
 
+- **Typo-tolerant** — both session names (`moniter`→`Monitor`) *and* grammar
+  keywords (`slit`→`split`, `sesison`→`session`) are spell-corrected by edit
+  distance, with a conservative cutoff so real names are left alone.
 - **Offline / zero API** — stdlib only, no dependencies, no sockets.
 - **Fast** — parse+build is ~10–30 µs warm (see `benchmark.py`); the process
   is idle RAM measured in single-digit MB.
@@ -63,6 +66,9 @@ tm --completion bash   print a shell-completion script
 | `swap windows 2 and 5` | `swap-window -s 2 -t 5` |
 | `resize pane left 5` | `resize-pane -L 5` |
 | `join pane into backend` | `join-pane -t backend` |
+| `move this window into Dev` | `move-window -s <cur> -t Dev` |
+| `move this window into new session called api` | `new-session -d -s api` + `move-window -t api` |
+| `slit vertcaly` *(typos)* | `split-window -h` |
 | `create monitoring session with four panes` | `new-session` + 3×`split-window` + `select-layout tiled` |
 
 > **Split orientation:** "vertical/vertically/left/right" → panes side-by-side

@@ -24,6 +24,7 @@ _SESSION_FIELDS = {
     "kill-session": ("session",),
     "rename-session": ("session",),
     "move-window": ("source_session", "target_session"),
+    "move-window-new-session": ("source_session",),
     "link-window": ("target_session",),
     "join-pane": ("target_window",),
 }

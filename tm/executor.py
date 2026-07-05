@@ -87,6 +87,15 @@ def build(it: Intent) -> list[list[str]]:
         cmd += ["-t", it.target_session or ""]
         return [cmd]
 
+    if a == "move-window-new-session":
+        name = it.name or "new"
+        move = ["move-window"]
+        src = _win_spec(it.source_session, it.window)
+        if src:
+            move += ["-s", src]
+        move += ["-t", name]
+        return [["new-session", "-d", "-s", name], move]
+
     if a == "swap-window":
         return [["swap-window", "-s", it.window or "", "-t", it.target_window or ""]]
 

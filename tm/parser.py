@@ -8,8 +8,10 @@ input is too ambiguous, we return a clarify() Intent instead of guessing.
 
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from .models import CURRENT, Intent, clarify
 
@@ -115,6 +117,27 @@ _PHRASES = [
 _NAME_INTRO = {"named", "called", "name", "as"}
 _PREPS = {"from", "to", "into", "in"}
 
+# Every recognized surface word. Used both to spell-correct typos and to tell
+# whether a token after a preposition is a keyword (so `into new` doesn't grab
+# `new` as a session name).
+_VOCAB = sorted(set(VERBS) | set(OBJECTS) | set(LAYOUTS) | set(_DIRWORDS) | MARKERS)
+_KEYWORDS = set(_VOCAB) | set(_ONES) | _PREPS | _NAME_INTRO
+
+
+@lru_cache(maxsize=1024)
+def _correct_keyword(tok: str) -> str:
+    """Nearest vocabulary word for a typo'd token (slit->split, sesison->session).
+
+    Conservative: only whole alphabetic words of length >= 4 and a high cutoff,
+    so real session names (dev, api, john) are left alone. Values captured after
+    'to/from/into/called' never reach this function. Cached because the same
+    tokens recur constantly and get_close_matches isn't free.
+    """
+    if tok in _KEYWORDS or not tok.isalpha() or len(tok) < 4:
+        return tok
+    m = difflib.get_close_matches(tok, _VOCAB, n=1, cutoff=0.82)
+    return m[0] if m else tok
+
 
 @dataclass
 class Phrase:
@@ -162,21 +185,27 @@ def _extract(raw: str) -> Phrase:
 
     i = 0
     while i < len(low):
-        t = low[i]
+        t = _correct_keyword(low[i])
         # prepositions grabbing a following value
         if t in _PREPS or t in _NAME_INTRO:
             consumed[i] = True
-            if i + 1 < len(low):
-                key = "name" if t in _NAME_INTRO else ("into" if t in ("into", "in") else t)
+            is_intro = t in _NAME_INTRO
+            nxt = low[i + 1] if i + 1 < len(low) else None
+            # A name intro ('called X') takes anything; a plain preposition
+            # ('into X') refuses a keyword so 'into new session' stays a keyword.
+            nxt_is_kw = nxt is not None and _correct_keyword(nxt) in _KEYWORDS
+            if nxt is not None and (is_intro or not nxt_is_kw):
+                key = "name" if is_intro else ("into" if t in ("into", "in") else t)
                 p.prep.setdefault(key, orig[i + 1])
                 consumed[i + 1] = True  # don't let the value leak into the name
                 i += 2
                 continue
             i += 1
             continue
-        # verb (first one wins)
-        if p.verb is None and t in VERBS:
-            p.verb = VERBS[t]
+        # verb (first wins; later verb-words are consumed so they don't pollute names)
+        if t in VERBS:
+            if p.verb is None:
+                p.verb = VERBS[t]
             consumed[i] = True
             i += 1
             continue
@@ -242,33 +271,42 @@ def _name_from(p: Phrase) -> str | None:
 # Per-verb builders
 # --------------------------------------------------------------------------
 
-def _target_session(p: Phrase) -> str | None:
-    if "to" in p.prep:
-        return p.prep["to"]
-    return None
-
-
 def _b_move(p: Phrase) -> Intent:
+    name = p.prep.get("name")
+    first = str(p.numbers[0]) if p.numbers else CURRENT
+
+    # A bare trailing word is only a safe target when it's the *only* leftover
+    # and there's no explicit name -> otherwise the input is ambiguous, so ask.
+    def bare_target() -> str | None:
+        if len(p.leftover) == 1 and not name:
+            return p.leftover[0]
+        return None
+
     if p.obj("pane"):
-        # move/send a pane into another window/session -> join-pane
-        dst = p.prep.get("to") or p.prep.get("into") or (p.leftover[0] if p.leftover else None)
+        dst = p.prep.get("to") or p.prep.get("into") or bare_target()
         if not dst:
             return clarify(p.raw, "Move the pane where? Try: 'move pane into backend'.")
-        src = str(p.numbers[0]) if p.numbers else CURRENT
-        return Intent(action="join-pane", pane=src, target_window=dst, raw=p.raw)
+        return Intent(action="join-pane", pane=first, target_window=dst, raw=p.raw)
 
-    # default: move a window
-    dst = p.prep.get("to") or (p.leftover[0] if p.leftover else None)
-    if not dst:
-        return clarify(p.raw, "Move the window to which session? Try: 'move window 2 to monitor'.")
+    # move a window
     src_session = p.prep.get("from", CURRENT)
-    window = str(p.numbers[0]) if p.numbers else CURRENT
-    return Intent(
-        action="move-window",
-        source_session=src_session,
-        window=window,
-        target_session=dst,
-        raw=p.raw,
+    dst = p.prep.get("to") or p.prep.get("into")
+    if not dst and not p.obj("session"):
+        dst = bare_target()
+
+    if dst:
+        return Intent(action="move-window", source_session=src_session,
+                      window=first, target_session=dst, raw=p.raw)
+
+    # "move this window into a new session called X"
+    if name and p.obj("session"):
+        return Intent(action="move-window-new-session", source_session=src_session,
+                      window=first, name=name, raw=p.raw)
+
+    return clarify(
+        p.raw,
+        "Move the window where? Try: 'move window 2 to monitor' "
+        "or 'move this window into new session called api'.",
     )
 
 
