@@ -11,7 +11,7 @@ import difflib
 import subprocess
 import time
 
-from .models import CURRENT, Intent
+from .models import CURRENT, Intent, expand_template
 
 _CACHE: dict[str, tuple[float, object]] = {}
 _TTL = 1.0
@@ -78,6 +78,12 @@ def list_panes() -> list[str]:
     return [ln for ln in out.splitlines() if ln] if out else []
 
 
+def pane_indices() -> list[str]:
+    """Pane indices (#P) of the current window, e.g. ['0', '1', '2']."""
+    out = _run(["list-panes", "-F", "#P"])
+    return [ln for ln in out.splitlines() if ln] if out else []
+
+
 # --- current context -------------------------------------------------------
 
 def _display(fmt: str) -> str | None:
@@ -121,6 +127,10 @@ def resolve(it: Intent) -> Intent:
     """
     if it.action == "clarify":
         return it
+
+    # Expand a "rename every pane as <template>" into concrete (pane, title) pairs.
+    if it.action == "rename-panes" and it.template and not it.batch:
+        it.batch = [(idx, expand_template(it.template, idx)) for idx in pane_indices()]
 
     cur_s = current_session()
     if cur_s is not None:  # a server is running

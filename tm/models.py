@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 # Sentinel meaning "resolve against the live tmux server at execute time"
@@ -38,6 +39,11 @@ class Intent:
     layout: str | None = None
     text: str | None = None          # display-message / path
 
+    # Batch ops (e.g. rename every pane). `template` is expanded against the
+    # live pane list at resolve time into `batch` = [(target, title), ...].
+    batch: list[tuple[str, str]] | None = None
+    template: str | None = None
+
     clarify: str | None = None       # set => ask the user, do not execute
     raw: str = ""                    # original input, for --explain
 
@@ -62,3 +68,14 @@ class Intent:
 def clarify(raw: str, msg: str) -> Intent:
     """Build an Intent that asks the user for clarification."""
     return Intent(action="clarify", clarify=msg, raw=raw)
+
+
+def expand_template(template: str, index: str) -> str:
+    """Fill a rename template for one pane: 'Pane-{pane_number}' + '2' -> 'Pane-2'.
+
+    Any {placeholder} is replaced with the index; a template with no braces gets
+    the index appended ('Pane' -> 'Pane2').
+    """
+    if re.search(r"\{[^}]*\}", template):
+        return re.sub(r"\{[^}]*\}", index, template)
+    return f"{template}{index}"

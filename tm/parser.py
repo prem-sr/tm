@@ -486,6 +486,39 @@ _BUILDERS = {
 
 
 # --------------------------------------------------------------------------
+# Batch pane rename (handled before normal tokenizing)
+# --------------------------------------------------------------------------
+
+_RENAMEISH = re.compile(r"\b(rename|renames?|renam|retitle|call|title|titles?|label)\b", re.I)
+_PAIR = re.compile(r"(\d+)\s*=\s*([^\s,]+)")
+_ALL = re.compile(r"\b(all|every|each)\b", re.I)
+_AS_TEMPLATE = re.compile(r"\b(?:as|to|=)\s+(.+)$", re.I)
+
+
+def _parse_pane_batch(text: str) -> Intent | None:
+    """Detect batch pane renames; return None if this isn't one.
+
+    Forms:
+      rename panes 1=Pane1 2=Pane2 3=Pane-Three      (explicit map)
+      rename all panes in this window as Pane-{n}     (template over all panes)
+    """
+    low = text.lower()
+    if "pane" not in low or not _RENAMEISH.search(low):
+        return None
+
+    pairs = _PAIR.findall(text)
+    if pairs:  # explicit index=title map
+        return Intent(action="rename-panes", batch=[(i, t) for i, t in pairs], raw=text)
+
+    if _ALL.search(low):  # template applied to every pane in the current window
+        m = _AS_TEMPLATE.search(text)
+        template = m.group(1).strip() if m else "Pane-{n}"
+        return Intent(action="rename-panes", template=template, raw=text)
+
+    return None
+
+
+# --------------------------------------------------------------------------
 # Public entry point
 # --------------------------------------------------------------------------
 
@@ -493,6 +526,10 @@ def parse(text: str) -> Intent:
     """Parse English into a structured Intent. Pure/offline/deterministic."""
     if not text or not text.strip():
         return clarify(text or "", "Say something like 'split vertically' or 'move window 2 to logs'.")
+
+    batch = _parse_pane_batch(text)
+    if batch is not None:
+        return batch
 
     p = _extract(text)
 

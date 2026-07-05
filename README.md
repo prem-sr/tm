@@ -52,6 +52,16 @@ tm --explain "…"       print the parsed intent + the command
 tm                     interactive REPL (confirms each command)
 tm -y                  interactive REPL, no confirmations
 tm --completion bash   print a shell-completion script
+tm --failures          show commands that failed to parse or run
+```
+
+Anything `tm` can't parse (a clarify) or that tmux rejects is appended to
+`~/.tm_failures.log` with a timestamp, the raw input, and the reason — so you
+can review misparses later and improve the grammar. View with `tm --failures`:
+
+```
+2026-07-06T12:20:01  clarify     'do the thing'   I couldn't find a tmux action…
+2026-07-06T12:21:44  exec-error  'kill window 9'  can't find window: 9
 ```
 
 Every command is echoed to the console and confirmed before it runs, so nothing
@@ -85,6 +95,9 @@ parser via `python docs/gen_reference.py`).
 | `join pane into backend` | `join-pane -t backend` |
 | `move this window into Dev` | `move-window -s <cur> -t Dev` |
 | `move this window into new session called api` | `new-session -d -s api` + `move-window -t api` |
+| `rename pane 2 to shell` | `select-pane -t 2 -T shell` |
+| `rename all panes as Pane-{n}` | `select-pane -T` per pane (0,1,2…) |
+| `rename panes 1=edit 2=logs 3=shell` | one `select-pane -T` per pair |
 | `slit vertcaly` *(typos)* | `split-window -h` |
 | `create monitoring session with four panes` | `new-session` + 3×`split-window` + `select-layout tiled` |
 

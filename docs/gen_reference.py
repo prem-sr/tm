@@ -32,6 +32,7 @@ EXAMPLES = [
     "swap windows 2 and 5",
     "rename window logs",
     "rename pane 2 to shell",
+    "rename panes 1=edit 2=logs 3=shell",
     "kill window 3",
     "goto window 2",
     "link window 2 to logs",
@@ -132,6 +133,19 @@ def build() -> str:
     L.append("- `--dry-run` prints the command without running it; `--explain` "
              "also shows the parsed intent. Neither executes or prompts.")
     L.append("- If a phrase is ambiguous, `tm` asks instead of guessing.")
+    L.append("- Commands that fail to parse (clarify) or fail in tmux are appended "
+             "to `~/.tm_failures.log`; view them with `tm --failures`.")
+    L.append("")
+    L.append("## Batch pane rename")
+    L.append("")
+    L.append("tmux panes have no name, so `tm` sets the pane *title* "
+             "(`select-pane -T`). Two batch forms:")
+    L.append("")
+    L.append("- **Every pane** — `rename all panes as Pane-{n}` — `{n}` / "
+             "`{pane_number}` / any `{...}` is replaced with each pane's index; "
+             "with no placeholder the index is appended.")
+    L.append("- **Explicit map** — `rename panes 1=edit 2=logs 3=shell` — one "
+             "`select-pane -T` per `index=title` pair.")
     L.append("")
     return "\n".join(L)
 

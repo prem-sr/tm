@@ -70,6 +70,14 @@ add("rename pane shell", "rename-pane", name="shell", pane=CURRENT)
 add("rename pane 2 to shell", "rename-pane", name="shell", pane="2")
 add("rename this pane editor", "rename-pane", name="editor", pane=CURRENT)
 add("call pane build", "rename-pane", name="build")
+# batch pane rename
+add("rename panes 1=Pane1 2=Pane2 3=Pane-Three", "rename-panes",
+    batch=[("1", "Pane1"), ("2", "Pane2"), ("3", "Pane-Three")])
+add("rename pane 1=edit 2=logs", "rename-panes",
+    batch=[("1", "edit"), ("2", "logs")])
+add("rename all panes as Pane-{n}", "rename-panes", template="Pane-{n}")
+add("rename every pane in this window as P{pane_number}", "rename-panes",
+    template="P{pane_number}")
 
 # --- split -----------------------------------------------------------------
 _SPLIT = {"vertically": "h", "horizontally": "v", "left": "h",
@@ -207,6 +215,28 @@ COMMANDS = [
 @pytest.mark.parametrize("text,expected", COMMANDS)
 def test_command(text: str, expected: str) -> None:
     assert render(parse(text)) == expected
+
+
+def test_batch_pane_rename_renders_one_command_each() -> None:
+    out = render(parse("rename panes 1=edit 2=logs 3=shell"))
+    assert out.splitlines() == [
+        "tmux select-pane -t 1 -T edit",
+        "tmux select-pane -t 2 -T logs",
+        "tmux select-pane -t 3 -T shell",
+    ]
+
+
+def test_expand_template() -> None:
+    from tm.models import expand_template
+    assert expand_template("Pane-{pane_number}", "2") == "Pane-2"
+    assert expand_template("P{n}", "0") == "P0"
+    assert expand_template("Pane", "3") == "Pane3"  # no placeholder -> append
+
+
+def test_single_pane_rename_not_hijacked_by_batch() -> None:
+    # a normal single rename must not be caught by the batch detector
+    assert parse("rename pane 2 to shell").action == "rename-pane"
+    assert parse("swap panes 1 and 3").action == "swap-pane"
 
 
 def test_grid_expands_to_multiple_commands() -> None:

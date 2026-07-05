@@ -145,6 +145,11 @@ def build(it: Intent) -> list[list[str]]:
         cmd += ["-T", it.name or ""]
         return [cmd]
 
+    if a == "rename-panes":
+        if not it.batch:
+            raise ExecutorError("no panes to rename (is a tmux server running?)")
+        return [["select-pane", "-t", idx, "-T", title] for idx, title in it.batch]
+
     if a == "select-pane":
         return [["select-pane", "-t", it.pane or CURRENT]]
 

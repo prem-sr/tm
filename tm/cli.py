@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import os
 import subprocess
 import sys
@@ -12,6 +13,17 @@ from .models import Intent
 from .parser import VERBS, parse
 
 HISTORY = os.path.expanduser("~/.tm_history")
+FAILLOG = os.path.expanduser("~/.tm_failures.log")
+
+
+def _log_failure(kind: str, text: str, detail: str) -> None:
+    """Append a failed command to FAILLOG for later review (never raises)."""
+    try:
+        ts = datetime.datetime.now().isoformat(timespec="seconds")
+        with open(FAILLOG, "a", encoding="utf-8") as f:
+            f.write(f"{ts}\t{kind}\t{text!r}\t{detail.strip()}\n")
+    except OSError:
+        pass
 
 HELP = """\
 tm - natural-language interface for tmux
@@ -24,6 +36,7 @@ USAGE
   tm                                  interactive REPL (confirms each command)
   tm -y                               interactive REPL, no confirmations
   tm --completion bash|zsh|fish       print a shell completion script
+  tm --failures                       show commands that failed to parse/run
 
 EXAMPLES
   tm "move window 2 from dev to monitor"
@@ -32,18 +45,22 @@ EXAMPLES
   tm "split horizontally"        (stacked,      tmux -v)
   tm "rename session backend"
   tm "rename pane 2 to shell"    (sets the pane title)
+  tm "rename all panes as Pane-{n}"          (batch, every pane)
+  tm "rename panes 1=edit 2=logs 3=shell"    (batch, explicit map)
   tm "new session api"
   tm "kill session old"          (flagged destructive)
   tm "swap windows 2 and 5"
   tm "create monitoring session with four panes"
 
 Every command is echoed and confirmed before running; pass -y to skip.
+Commands that fail to parse or run are logged to ~/.tm_failures.log.
 
 FLAGS
-  --dry-run   print the command instead of executing
-  --explain   print the detected intent and the command
-  -y, --yes   run without the confirmation prompt
-  -h, --help  this help
+  --dry-run    print the command instead of executing
+  --explain    print the detected intent and the command
+  -y, --yes    run without the confirmation prompt
+  --failures   show the failure log (~/.tm_failures.log)
+  -h, --help   this help
 """
 
 
@@ -62,13 +79,21 @@ def _confirm(prompt: str) -> bool:
     return ans in ("y", "yes")
 
 
-def _execute(cmds: list[list[str]]) -> int:
-    rc = 0
+def _execute(cmds: list[list[str]]) -> tuple[int, str]:
+    """Run each tmux command. Returns (exit_code, combined_stderr).
+
+    stdout stays attached to the terminal (so list-sessions etc. still print);
+    only stderr is captured, both to echo and to log on failure.
+    """
+    rc, errs = 0, []
     for cmd in cmds:
-        r = subprocess.run(["tmux", *cmd], text=True)
+        r = subprocess.run(["tmux", *cmd], text=True, stderr=subprocess.PIPE)
+        if r.stderr:
+            sys.stderr.write(r.stderr)
         if r.returncode != 0:
             rc = r.returncode
-    return rc
+            errs.append(r.stderr.strip() or f"exit {r.returncode}")
+    return rc, "; ".join(errs)
 
 
 def run_text(
@@ -84,6 +109,7 @@ def run_text(
 
     if intent.action == "clarify":
         print(f"? {intent.clarify}", file=sys.stderr)
+        _log_failure("clarify", text, intent.clarify or "")
         return 2
 
     intent = tmux.resolve(intent)
@@ -92,6 +118,7 @@ def run_text(
         cmds = executor.build(intent)
     except executor.ExecutorError as e:
         print(f"? {e}", file=sys.stderr)
+        _log_failure("build-error", text, str(e))
         return 2
 
     rendered = executor.render(intent)
@@ -120,7 +147,9 @@ def run_text(
             print("aborted", file=sys.stderr)
             return 1
 
-    rc = _execute(cmds)
+    rc, err = _execute(cmds)
+    if rc != 0:
+        _log_failure("exec-error", text, err)
     if not quiet:
         print("✔ executed" if rc == 0 else "✗ tmux returned an error", file=sys.stderr)
     return rc
@@ -223,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--explain", action="store_true")
     ap.add_argument("-y", "--yes", action="store_true")
     ap.add_argument("--completion", choices=("bash", "zsh", "fish"))
+    ap.add_argument("--failures", action="store_true",
+                    help="show the log of commands that failed to parse or run")
     ap.add_argument("-h", "--help", action="store_true")
     ap.add_argument("words", nargs="*")
     args = ap.parse_args(argv)
@@ -233,6 +264,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.completion:
         print(_COMPLETIONS[args.completion], end="")
+        return 0
+
+    if args.failures:
+        if os.path.exists(FAILLOG):
+            with open(FAILLOG, encoding="utf-8") as f:
+                sys.stdout.write(f.read())
+        else:
+            print(f"No failures logged yet ({FAILLOG})")
         return 0
 
     text = " ".join(args.words).strip()

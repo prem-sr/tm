@@ -25,6 +25,7 @@ Each row: a representative phrase and the exact tmux command(s) it produces. `cu
 | `swap windows 2 and 5` | `tmux swap-window -s 2 -t 5` |
 | `rename window logs` | `tmux rename-window logs` |
 | `rename pane 2 to shell` | `tmux select-pane -t 2 -T shell` |
+| `rename panes 1=edit 2=logs 3=shell` | `tmux select-pane -t 1 -T edit`<br>`tmux select-pane -t 2 -T logs`<br>`tmux select-pane -t 3 -T shell` |
 | `kill window 3` | `tmux kill-window -t 3` |
 | `goto window 2` | `tmux select-window -t 2` |
 | `link window 2 to logs` | `tmux link-window -s 2 -t logs` |
@@ -100,3 +101,11 @@ Any synonym in a row triggers the same action.
 - `-y` / `--yes` skips the prompt (use in scripts). `tm -y` with no argument starts a no-confirm REPL.
 - `--dry-run` prints the command without running it; `--explain` also shows the parsed intent. Neither executes or prompts.
 - If a phrase is ambiguous, `tm` asks instead of guessing.
+- Commands that fail to parse (clarify) or fail in tmux are appended to `~/.tm_failures.log`; view them with `tm --failures`.
+
+## Batch pane rename
+
+tmux panes have no name, so `tm` sets the pane *title* (`select-pane -T`). Two batch forms:
+
+- **Every pane** — `rename all panes as Pane-{n}` — `{n}` / `{pane_number}` / any `{...}` is replaced with each pane's index; with no placeholder the index is appended.
+- **Explicit map** — `rename panes 1=edit 2=logs 3=shell` — one `select-pane -T` per `index=title` pair.
