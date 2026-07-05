@@ -65,6 +65,11 @@ for verb in ("rename", "call"):
     add(f"{verb} window logs", "rename-window", name="logs")
 add("rename backend", "rename-window", name="backend")
 add("rename session dev to prod", "rename-session", session="dev", name="prod")
+# panes have no name in tmux -> we set the pane title via select-pane -T
+add("rename pane shell", "rename-pane", name="shell", pane=CURRENT)
+add("rename pane 2 to shell", "rename-pane", name="shell", pane="2")
+add("rename this pane editor", "rename-pane", name="editor", pane=CURRENT)
+add("call pane build", "rename-pane", name="build")
 
 # --- split -----------------------------------------------------------------
 _SPLIT = {"vertically": "h", "horizontally": "v", "left": "h",
@@ -189,6 +194,8 @@ COMMANDS = [
     ("kill session old", "tmux kill-session -t old"),
     ("attach dev", "tmux attach-session -t dev"),
     ("rename session backend", "tmux rename-session backend"),
+    ("rename pane 2 to shell", "tmux select-pane -t 2 -T shell"),
+    ("rename pane shell", "tmux select-pane -T shell"),
     ("select pane 2", "tmux select-pane -t 2"),
     ("resize pane left 5", "tmux resize-pane -L 5"),
     ("join pane into backend", "tmux join-pane -t backend"),

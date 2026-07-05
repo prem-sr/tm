@@ -24,6 +24,7 @@ Each row: a representative phrase and the exact tmux command(s) it produces. `cu
 | `move this window into new session called api` | `tmux new-session -d -s api`<br>`tmux move-window -t api` |
 | `swap windows 2 and 5` | `tmux swap-window -s 2 -t 5` |
 | `rename window logs` | `tmux rename-window logs` |
+| `rename pane 2 to shell` | `tmux select-pane -t 2 -T shell` |
 | `kill window 3` | `tmux kill-window -t 3` |
 | `goto window 2` | `tmux select-window -t 2` |
 | `link window 2 to logs` | `tmux link-window -s 2 -t logs` |
@@ -95,7 +96,7 @@ Any synonym in a row triggers the same action.
 
 ## Safety & modes
 
-- `kill-session` / `kill-window` / `kill-pane` prompt `(y/N)` unless you pass `-y`.
-- `--dry-run` prints the command without running it; `--explain` also shows the parsed intent. Neither executes.
-- On execution the exact `tmux` command is echoed to the console (prefixed `$`) before it runs.
+- Every command echoes its exact `tmux` line (prefixed `$`) and then prompts `Run this? (y/N)` before executing. `kill-*` prompts are flagged `(destructive)`.
+- `-y` / `--yes` skips the prompt (use in scripts). `tm -y` with no argument starts a no-confirm REPL.
+- `--dry-run` prints the command without running it; `--explain` also shows the parsed intent. Neither executes or prompts.
 - If a phrase is ambiguous, `tm` asks instead of guessing.

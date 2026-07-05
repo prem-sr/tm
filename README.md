@@ -28,7 +28,8 @@ nails all of them and is a better fit for a Raspberry Pi than a language model:
   is idle RAM measured in single-digit MB.
 - **Deterministic** — same input, same output, always. That's why the tests can
   assert exact `tmux` command strings.
-- **Safe** — `kill-*` actions confirm first; `--dry-run` shows without running.
+- **Safe** — every command is echoed and confirmed before it runs (`-y` to
+  skip); `kill-*` is flagged destructive; `--dry-run` shows without running.
 
 ## Install
 
@@ -44,20 +45,23 @@ venv. Zero runtime deps, so the venv is tiny.)
 ## Usage
 
 ```
-tm "…"                 parse and execute
+tm "…"                 parse, echo the command, confirm, then run
+tm -y "…"              run without confirming (scripts)
 tm --dry-run "…"       print the tmux command, don't run it
 tm --explain "…"       print the parsed intent + the command
-tm -y "kill session x" skip the confirmation prompt
-tm                     interactive REPL (history + arrows + tab-complete)
+tm                     interactive REPL (confirms each command)
+tm -y                  interactive REPL, no confirmations
 tm --completion bash   print a shell-completion script
 ```
 
-Every executed command is echoed to the console before it runs, so nothing is a
-black box:
+Every command is echoed to the console and confirmed before it runs, so nothing
+is a black box. `kill-*` prompts are flagged `(destructive)`; `-y` skips the
+prompt:
 
 ```
 $ tm "split vertically"
 $ tmux split-window -h
+Run this? (y/N) y
 ✔ executed
 ```
 

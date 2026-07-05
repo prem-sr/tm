@@ -361,18 +361,22 @@ def _b_new(p: Phrase) -> Intent:
 
 
 def _b_rename(p: Phrase) -> Intent:
-    is_session = p.obj("session")
-    # "rename X to Y": target is the old name, Y is the new name.
-    if "to" in p.prep:
-        new = p.prep["to"]
-        old = p.leftover[0] if p.leftover else CURRENT
-    else:
-        new = _name_from(p)
-        old = CURRENT
+    # "rename X to Y" -> Y is the new name; otherwise the trailing word is.
+    new = p.prep["to"] if "to" in p.prep else _name_from(p)
     if not new:
         return clarify(p.raw, "Rename to what? Try: 'rename window logs'.")
-    if is_session:
+    # Which one are we renaming? An explicit index wins, then a 'to' target.
+    if p.numbers:
+        old = str(p.numbers[0])
+    elif "to" in p.prep and p.leftover:
+        old = p.leftover[0]
+    else:
+        old = CURRENT
+    if p.obj("session"):
         return Intent(action="rename-session", session=old, name=new, raw=p.raw)
+    if p.obj("pane"):
+        # tmux panes have no name; we set the pane title via select-pane -T.
+        return Intent(action="rename-pane", pane=old, name=new, raw=p.raw)
     return Intent(action="rename-window", window=old, name=new, raw=p.raw)
 
 

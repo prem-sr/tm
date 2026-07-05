@@ -138,6 +138,13 @@ def build(it: Intent) -> list[list[str]]:
     if a == "resize-pane":
         return [["resize-pane", f"-{it.direction}", str(it.count or 5)]]
 
+    if a == "rename-pane":
+        cmd = ["select-pane"]
+        if not _is_current(it.pane):
+            cmd += ["-t", it.pane]
+        cmd += ["-T", it.name or ""]
+        return [cmd]
+
     if a == "select-pane":
         return [["select-pane", "-t", it.pane or CURRENT]]
 

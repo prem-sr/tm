@@ -31,6 +31,7 @@ EXAMPLES = [
     "move this window into new session called api",
     "swap windows 2 and 5",
     "rename window logs",
+    "rename pane 2 to shell",
     "kill window 3",
     "goto window 2",
     "link window 2 to logs",
@@ -123,12 +124,13 @@ def build() -> str:
 
     L.append("## Safety & modes")
     L.append("")
-    L.append("- `kill-session` / `kill-window` / `kill-pane` prompt `(y/N)` "
-             "unless you pass `-y`.")
+    L.append("- Every command echoes its exact `tmux` line (prefixed `$`) and "
+             "then prompts `Run this? (y/N)` before executing. `kill-*` prompts "
+             "are flagged `(destructive)`.")
+    L.append("- `-y` / `--yes` skips the prompt (use in scripts). `tm -y` with "
+             "no argument starts a no-confirm REPL.")
     L.append("- `--dry-run` prints the command without running it; `--explain` "
-             "also shows the parsed intent. Neither executes.")
-    L.append("- On execution the exact `tmux` command is echoed to the console "
-             "(prefixed `$`) before it runs.")
+             "also shows the parsed intent. Neither executes or prompts.")
     L.append("- If a phrase is ambiguous, `tm` asks instead of guessing.")
     L.append("")
     return "\n".join(L)

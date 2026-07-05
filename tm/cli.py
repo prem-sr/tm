@@ -17,10 +17,12 @@ HELP = """\
 tm - natural-language interface for tmux
 
 USAGE
-  tm "move window 2 to monitor"      run a natural-language command
+  tm "move window 2 to monitor"      run a command (asks to confirm first)
+  tm -y "split vertically"           run without confirming
   tm --dry-run "split vertically"    show the tmux command, don't run it
   tm --explain "attach dev"          show the parsed intent + command
-  tm                                  start the interactive REPL
+  tm                                  interactive REPL (confirms each command)
+  tm -y                               interactive REPL, no confirmations
   tm --completion bash|zsh|fish       print a shell completion script
 
 EXAMPLES
@@ -29,15 +31,18 @@ EXAMPLES
   tm "split vertically"          (side-by-side, tmux -h)
   tm "split horizontally"        (stacked,      tmux -v)
   tm "rename session backend"
+  tm "rename pane 2 to shell"    (sets the pane title)
   tm "new session api"
-  tm "kill session old"          (asks to confirm)
+  tm "kill session old"          (flagged destructive)
   tm "swap windows 2 and 5"
   tm "create monitoring session with four panes"
+
+Every command is echoed and confirmed before running; pass -y to skip.
 
 FLAGS
   --dry-run   print the command instead of executing
   --explain   print the detected intent and the command
-  -y, --yes   skip confirmation for kill-* actions
+  -y, --yes   run without the confirmation prompt
   -h, --help  this help
 """
 
@@ -47,8 +52,11 @@ FLAGS
 # --------------------------------------------------------------------------
 
 def _confirm(prompt: str) -> bool:
+    # Prompt on stderr (not input()'s stdout) so it orders after the `$` echo.
     try:
-        ans = input(f"{prompt} (y/N) ").strip().lower()
+        sys.stderr.write(f"{prompt} (y/N) ")
+        sys.stderr.flush()
+        ans = input().strip().lower()
     except (EOFError, KeyboardInterrupt):
         return False
     return ans in ("y", "yes")
@@ -100,16 +108,18 @@ def run_text(
         print(rendered)
         return 0
 
-    if intent.needs_confirm and not assume_yes:
-        label = intent.session or intent.window or intent.pane or "target"
-        noun = intent.action.split("-")[1]
-        if not _confirm(f"Kill {noun} {label}?"):
+    # Always show what will run...
+    if not quiet:
+        for line in rendered.splitlines():
+            print(f"$ {line}", file=sys.stderr)
+
+    # ...and confirm every command unless -y. Destructive ones say so.
+    if not assume_yes:
+        prompt = "Run this? (destructive)" if intent.needs_confirm else "Run this?"
+        if not _confirm(prompt):
             print("aborted", file=sys.stderr)
             return 1
 
-    if not quiet:  # log what we're about to run, so it's never a black box
-        for line in rendered.splitlines():
-            print(f"$ {line}", file=sys.stderr)
     rc = _execute(cmds)
     if not quiet:
         print("✔ executed" if rc == 0 else "✗ tmux returned an error", file=sys.stderr)
@@ -120,7 +130,7 @@ def run_text(
 # REPL
 # --------------------------------------------------------------------------
 
-def _repl() -> int:
+def _repl(assume_yes: bool = False) -> int:
     try:
         import readline  # noqa: F401  (enables history + arrow keys)
         try:
@@ -132,7 +142,8 @@ def _repl() -> int:
     except ImportError:
         readline = None  # type: ignore[assignment]
 
-    print("tm interactive mode - type 'help' or 'quit'.")
+    mode = "no-confirm" if assume_yes else "confirms each command"
+    print(f"tm interactive mode ({mode}) - type 'help' or 'quit'.")
     while True:
         try:
             line = input("tm> ").strip()
@@ -146,7 +157,7 @@ def _repl() -> int:
         if line in ("help", "?"):
             print(HELP)
             continue
-        run_text(line)
+        run_text(line, assume_yes=assume_yes)
 
     if "readline" in sys.modules and sys.modules["readline"]:
         try:
@@ -227,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     text = " ".join(args.words).strip()
     if not text or text in ("help", "?"):
         if not text:
-            return _repl()
+            return _repl(assume_yes=args.yes)
         print(HELP)
         return 0
 
