@@ -182,6 +182,8 @@ COMMANDS = [
     ("split horizontally", "tmux split-window -v"),
     ("split", "tmux split-window"),
     ("list sessions", "tmux list-sessions"),
+    ("list windows", "tmux list-windows"),
+    ("show panes", "tmux list-panes"),
     ("swap windows 2 and 5", "tmux swap-window -s 2 -t 5"),
     ("new session api", "tmux new-session -d -s api"),
     ("kill session old", "tmux kill-session -t old"),

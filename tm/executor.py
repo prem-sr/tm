@@ -70,8 +70,8 @@ def build(it: Intent) -> list[list[str]]:
     if a == "switch-client":
         return [["switch-client", "-t", it.session or ""]]
 
-    if a == "list-sessions":
-        return [["list-sessions"]]
+    if a in ("list-sessions", "list-windows", "list-panes"):
+        return [[a]]
 
     if a == "new-window":
         cmd = ["new-window"]

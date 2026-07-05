@@ -52,6 +52,19 @@ tm                     interactive REPL (history + arrows + tab-complete)
 tm --completion bash   print a shell-completion script
 ```
 
+Every executed command is echoed to the console before it runs, so nothing is a
+black box:
+
+```
+$ tm "split vertically"
+$ tmux split-window -h
+✔ executed
+```
+
+**Full command reference:** [`docs/COMMANDS.md`](docs/COMMANDS.md) — every action,
+all synonyms, and the exact tmux command each produces (auto-generated from the
+parser via `python docs/gen_reference.py`).
+
 ### Examples
 
 | You type | tmux runs |

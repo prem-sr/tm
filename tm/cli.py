@@ -107,6 +107,9 @@ def run_text(
             print("aborted", file=sys.stderr)
             return 1
 
+    if not quiet:  # log what we're about to run, so it's never a black box
+        for line in rendered.splitlines():
+            print(f"$ {line}", file=sys.stderr)
     rc = _execute(cmds)
     if not quiet:
         print("✔ executed" if rc == 0 else "✗ tmux returned an error", file=sys.stderr)
