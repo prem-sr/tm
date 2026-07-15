@@ -96,6 +96,91 @@ def _execute(cmds: list[list[str]]) -> tuple[int, str]:
     return rc, "; ".join(errs)
 
 
+def query_llm_fallback(text: str) -> list[Intent] | None:
+    import json
+    import urllib.request
+    from .models import Intent
+
+    system_prompt = (
+        "Output ONLY JSON. Schema is a JSON array of up to 3 objects representing tmux actions.\n"
+        "Examples:\n"
+        "Input: \"run session dev\"\n"
+        "Output: [{\"action\": \"new-session\", \"name\": \"dev\"}]\n\n"
+        "Input: \"open 2 new sessions named code and logs\"\n"
+        "Output: [{\"action\": \"new-session\", \"name\": \"code\"}, {\"action\": \"new-session\", \"name\": \"logs\"}]\n\n"
+        "Input: \"move window 1 to monitor and convert window 2 and 3 into single window and kill window 4\"\n"
+        "Output: [{\"action\": \"move-window\", \"window\": \"1\", \"target_session\": \"monitor\"}, {\"action\": \"join-pane\", \"pane\": \"2\", \"target_window\": \"3\"}, {\"action\": \"kill-window\", \"window\": \"4\"}]\n\n"
+        "Input: \"run session a, run session b, run session c\"\n"
+        "Output: [{\"action\": \"new-session\", \"name\": \"a\"}, {\"action\": \"new-session\", \"name\": \"b\"}, {\"action\": \"new-session\", \"name\": \"c\"}]"
+    )
+
+    url = "http://127.0.0.1:8088/v1/chat/completions"
+    payload = {
+        "model": "qwen2.5-0.5b",
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": f"Command: \"{text}\""}
+        ],
+        "temperature": 0.0,
+        "response_format": {"type": "json_object"}
+    }
+
+    try:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=60) as response:
+            res_data = json.loads(response.read().decode("utf-8"))
+            content = res_data["choices"][0]["message"]["content"].strip()
+            
+            # Strip markdown code blocks if the LLM output wrapped it
+            if content.startswith("```"):
+                lines = content.splitlines()
+                if lines[0].startswith("```"):
+                    lines = lines[1:]
+                if lines and lines[-1].startswith("```"):
+                    lines = lines[:-1]
+                content = "\n".join(lines).strip()
+                
+            parsed_json = json.loads(content)
+            if not isinstance(parsed_json, list):
+                if isinstance(parsed_json, dict):
+                    parsed_json = [parsed_json]
+                else:
+                    return None
+            
+            # Enforce max 3 limit
+            parsed_json = parsed_json[:3]
+            
+            intents = []
+            for item in parsed_json:
+                action = item.get("action")
+                if not action or action == "clarify":
+                    continue
+                intents.append(Intent(
+                    action=str(action),
+                    session=item.get("session"),
+                    source_session=item.get("source_session"),
+                    target_session=item.get("target_session"),
+                    window=item.get("window"),
+                    target_window=item.get("target_window"),
+                    pane=item.get("pane"),
+                    target_pane=item.get("target_pane"),
+                    name=item.get("name"),
+                    direction=item.get("direction"),
+                    count=item.get("count"),
+                    layout=item.get("layout"),
+                    text=item.get("text"),
+                    raw=text
+                ))
+            return intents if intents else None
+    except Exception:
+        return None
+
+
 def run_text(
     text: str,
     *,
@@ -103,31 +188,83 @@ def run_text(
     explain: bool = False,
     assume_yes: bool = False,
     quiet: bool = False,
+    llm: bool = False,
 ) -> int:
-    """Parse, resolve, and (unless dry-run) execute one command. Returns exit code."""
-    intent = parse(text)
+    """Parse, resolve, and (unless dry-run) execute command(s). Returns exit code."""
+    import re
+    clauses = [c.strip() for c in re.split(r'\band\b|\bthen\b|,', text, flags=re.IGNORECASE) if c.strip()]
+    
+    intents = []
+    is_fallback = False
+    
+    # 1. If it's a compound query (multiple clauses), try splitting natively first
+    if len(clauses) > 1:
+        native_intents = []
+        failed_clause = False
+        for clause in clauses:
+            it = parse(clause)
+            if it.action == "clarify":
+                failed_clause = True
+                break
+            native_intents.append(it)
+            
+        if not failed_clause and len(native_intents) > 1:
+            intents = native_intents
 
-    if intent.action == "clarify":
-        print(f"? {intent.clarify}", file=sys.stderr)
-        _log_failure("clarify", text, intent.clarify or "")
-        return 2
+    # 2. If it wasn't split natively, check if the entire string parses natively (e.g. swap windows 2 and 5)
+    if not intents:
+        intent = parse(text)
+        if intent.action != "clarify":
+            intents = [intent]
+        else:
+            # 3. Only use LLM fallback when explicitly requested.
+            if llm:
+                llm_intents = query_llm_fallback(text)
+                if llm_intents:
+                    intents = llm_intents
+                    is_fallback = True
+                else:
+                    print(f"? {intent.clarify}", file=sys.stderr)
+                    _log_failure("clarify", text, intent.clarify or "")
+                    return 2
+            else:
+                print(f"? {intent.clarify}", file=sys.stderr)
+                _log_failure("clarify", text, intent.clarify or "")
+                return 2
 
-    intent = tmux.resolve(intent)
+    all_cmds = []
+    needs_confirm = False
+    rendered_parts = []
 
-    try:
-        cmds = executor.build(intent)
-    except executor.ExecutorError as e:
-        print(f"? {e}", file=sys.stderr)
-        _log_failure("build-error", text, str(e))
-        return 2
+    for it in intents:
+        resolved_it = tmux.resolve(it)
+        try:
+            cmds = executor.build(resolved_it)
+            all_cmds.extend(cmds)
+        except executor.ExecutorError as e:
+            print(f"? {e}", file=sys.stderr)
+            _log_failure("build-error", text, str(e))
+            return 2
+        
+        rendered_parts.append(executor.render(resolved_it))
+        if resolved_it.needs_confirm:
+            needs_confirm = True
 
-    rendered = executor.render(intent)
+    rendered = "\n".join(rendered_parts)
 
-    # --explain and --dry-run both describe without executing (safety first).
     if explain:
-        print("Detected intent:")
-        print("  " + intent.summary().replace("\n", "\n  "))
-        print("Generated command:")
+        if is_fallback:
+            print("Note: Parsed using local LLM fallback.")
+        print("Detected intent(s):")
+        for idx, it in enumerate(intents):
+            print(f"  Action {idx+1}:")
+            print("    " + it.summary().replace("\n", "\n    "))
+            if it.action == "clarify":
+                print(f"    confidence: {it.confidence:.1f}")
+                print(f"    ambiguity: {it.ambiguity_reason}")
+            else:
+                print(f"    confidence: {it.confidence:.1f}")
+        print("Generated command(s):")
         print("  " + rendered.replace("\n", "\n  "))
         return 0
 
@@ -135,19 +272,17 @@ def run_text(
         print(rendered)
         return 0
 
-    # Always show what will run...
     if not quiet:
         for line in rendered.splitlines():
             print(f"$ {line}", file=sys.stderr)
 
-    # ...and confirm every command unless -y. Destructive ones say so.
     if not assume_yes:
-        prompt = "Run this? (destructive)" if intent.needs_confirm else "Run this?"
+        prompt = "Run this? (destructive)" if needs_confirm else "Run this?"
         if not _confirm(prompt):
             print("aborted", file=sys.stderr)
             return 1
 
-    rc, err = _execute(cmds)
+    rc, err = _execute(all_cmds)
     if rc != 0:
         _log_failure("exec-error", text, err)
     if not quiet:
@@ -250,6 +385,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--explain", action="store_true")
+    ap.add_argument("--llm", action="store_true",
+                    help="use LLM fallback when native parsing cannot resolve the input")
     ap.add_argument("-y", "--yes", action="store_true")
     ap.add_argument("--completion", choices=("bash", "zsh", "fish"))
     ap.add_argument("--failures", action="store_true",
@@ -282,7 +419,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     return run_text(
-        text, dry_run=args.dry_run, explain=args.explain, assume_yes=args.yes
+        text,
+        dry_run=args.dry_run,
+        explain=args.explain,
+        assume_yes=args.yes,
+        llm=args.llm,
     )
 
 
