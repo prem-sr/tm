@@ -359,10 +359,11 @@ def _b_new(p: Phrase) -> Intent:
     # "create monitoring session with four panes"
     if p.obj("session") and p.obj("pane") and p.numbers:
         return Intent(action="new-session-grid", name=name, count=p.numbers[0], raw=p.raw)
+    count = p.numbers[0] if p.numbers else None
     if p.obj("window"):
-        return Intent(action="new-window", name=name, raw=p.raw)
+        return Intent(action="new-window", name=name, count=count, raw=p.raw)
     # default: session
-    return Intent(action="new-session", name=name, raw=p.raw)
+    return Intent(action="new-session", name=name, count=count, raw=p.raw)
 
 
 def _b_rename(p: Phrase) -> Intent:

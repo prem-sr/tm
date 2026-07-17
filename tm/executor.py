@@ -74,10 +74,11 @@ def build(it: Intent) -> list[list[str]]:
         return [[a]]
 
     if a == "new-window":
+        n = max(1, it.count or 1)
         cmd = ["new-window"]
         if it.name:
             cmd += ["-n", it.name]
-        return [cmd]
+        return [cmd for _ in range(n)]
 
     if a == "move-window":
         cmd = ["move-window"]

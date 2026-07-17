@@ -306,3 +306,14 @@ def test_run_text_uses_llm_fallback_when_enabled(monkeypatch: pytest.MonkeyPatch
 
     assert rc == 0
     assert calls == ["unrecognized command"]
+
+
+def test_create_multiple_windows() -> None:
+    it = parse("create 3 new windows")
+    assert it.action == "new-window"
+    assert it.count == 3
+    
+    from tm.executor import build
+    cmds = build(it)
+    assert len(cmds) == 3
+    assert cmds == [["new-window"], ["new-window"], ["new-window"]]
