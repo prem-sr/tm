@@ -155,29 +155,42 @@ def query_llm_fallback(text: str) -> list[Intent] | None:
             # Enforce max 3 limit
             parsed_json = parsed_json[:3]
             
+            def to_str(val) -> str | None:
+                return str(val) if val is not None else None
+
             intents = []
             for item in parsed_json:
                 action = item.get("action")
                 if not action or action == "clarify":
                     continue
+
+                count_val = item.get("count")
+                if count_val is not None:
+                    try:
+                        count_val = int(count_val)
+                    except (ValueError, TypeError):
+                        count_val = None
+
                 intents.append(Intent(
                     action=str(action),
-                    session=item.get("session"),
-                    source_session=item.get("source_session"),
-                    target_session=item.get("target_session"),
-                    window=item.get("window"),
-                    target_window=item.get("target_window"),
-                    pane=item.get("pane"),
-                    target_pane=item.get("target_pane"),
-                    name=item.get("name"),
-                    direction=item.get("direction"),
-                    count=item.get("count"),
-                    layout=item.get("layout"),
-                    text=item.get("text"),
+                    session=to_str(item.get("session")),
+                    source_session=to_str(item.get("source_session")),
+                    target_session=to_str(item.get("target_session")),
+                    window=to_str(item.get("window")),
+                    target_window=to_str(item.get("target_window")),
+                    pane=to_str(item.get("pane")),
+                    target_pane=to_str(item.get("target_pane")),
+                    name=to_str(item.get("name")),
+                    direction=to_str(item.get("direction")),
+                    count=count_val,
+                    layout=to_str(item.get("layout")),
+                    text=to_str(item.get("text")),
                     raw=text
                 ))
             return intents if intents else None
-    except Exception:
+    except Exception as e:
+        import sys
+        sys.stderr.write(f"Warning: LLM fallback failed: {e}\n")
         return None
 
 
@@ -294,7 +307,7 @@ def run_text(
 # REPL
 # --------------------------------------------------------------------------
 
-def _repl(assume_yes: bool = False) -> int:
+def _repl(assume_yes: bool = False, llm: bool = False) -> int:
     try:
         import readline  # noqa: F401  (enables history + arrow keys)
         try:
@@ -321,7 +334,7 @@ def _repl(assume_yes: bool = False) -> int:
         if line in ("help", "?"):
             print(HELP)
             continue
-        run_text(line, assume_yes=assume_yes)
+        run_text(line, assume_yes=assume_yes, llm=llm)
 
     if "readline" in sys.modules and sys.modules["readline"]:
         try:
@@ -414,7 +427,7 @@ def main(argv: list[str] | None = None) -> int:
     text = " ".join(args.words).strip()
     if not text or text in ("help", "?"):
         if not text:
-            return _repl(assume_yes=args.yes)
+            return _repl(assume_yes=args.yes, llm=args.llm)
         print(HELP)
         return 0
 

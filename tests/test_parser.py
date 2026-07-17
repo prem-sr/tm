@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import pytest
 
+from tm.cli import run_text
 from tm.executor import render
-from tm.models import CURRENT
+from tm.models import CURRENT, Intent
 from tm.parser import parse
 
 # (text, expected_action, {field: expected_value, ...})
@@ -186,6 +187,21 @@ def test_clarify(text: str) -> None:
     assert it.clarify
 
 
+def test_clarify_carries_ambiguity_metadata() -> None:
+    it = parse("move window 2")
+    assert it.action == "clarify"
+    assert it.confidence == 0.0
+    assert it.ambiguity_reason
+    assert "Move the window where" in it.ambiguity_reason
+
+
+def test_successful_parse_sets_confidence() -> None:
+    it = parse("new session api")
+    assert it.action == "new-session"
+    assert it.confidence == 1.0
+    assert it.ambiguity_reason is None
+
+
 # --- exact generated commands (offline, no resolution) ---------------------
 COMMANDS = [
     ("move window 2 from dev to monitor", "tmux move-window -s dev:2 -t monitor"),
@@ -250,3 +266,43 @@ def test_grid_expands_to_multiple_commands() -> None:
 def test_case_count() -> None:
     # Guard the spec's "300+ cases" requirement.
     assert len(CASES) + len(CLARIFY) + len(COMMANDS) >= 300
+
+
+def test_run_text_skips_llm_fallback_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def fake_query(text: str):
+        calls.append(text)
+        return [Intent(action="new-session", name="dev", raw=text)]
+
+    monkeypatch.setattr("tm.cli.query_llm_fallback", fake_query)
+    monkeypatch.setattr("tm.cli.tmux.resolve", lambda it: it)
+    monkeypatch.setattr("tm.cli.executor.build", lambda it: [["new-session", "-d", "-s", it.name or "dev"]])
+    monkeypatch.setattr("tm.cli.executor.render", lambda it: "tmux new-session -d -s dev")
+    monkeypatch.setattr("tm.cli._execute", lambda cmds: (0, ""))
+    monkeypatch.setattr("tm.cli._confirm", lambda prompt: True)
+
+    rc = run_text("unrecognized command", quiet=True)
+
+    assert rc == 2
+    assert calls == []
+
+
+def test_run_text_uses_llm_fallback_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def fake_query(text: str):
+        calls.append(text)
+        return [Intent(action="new-session", name="dev", raw=text)]
+
+    monkeypatch.setattr("tm.cli.query_llm_fallback", fake_query)
+    monkeypatch.setattr("tm.cli.tmux.resolve", lambda it: it)
+    monkeypatch.setattr("tm.cli.executor.build", lambda it: [["new-session", "-d", "-s", it.name or "dev"]])
+    monkeypatch.setattr("tm.cli.executor.render", lambda it: "tmux new-session -d -s dev")
+    monkeypatch.setattr("tm.cli._execute", lambda cmds: (0, ""))
+    monkeypatch.setattr("tm.cli._confirm", lambda prompt: True)
+
+    rc = run_text("unrecognized command", llm=True, quiet=True)
+
+    assert rc == 0
+    assert calls == ["unrecognized command"]

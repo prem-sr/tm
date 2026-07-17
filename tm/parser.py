@@ -285,7 +285,8 @@ def _b_move(p: Phrase) -> Intent:
     if p.obj("pane"):
         dst = p.prep.get("to") or p.prep.get("into") or bare_target()
         if not dst:
-            return clarify(p.raw, "Move the pane where? Try: 'move pane into backend'.")
+            return clarify(p.raw, "Move the pane where? Try: 'move pane into backend'.",
+                           reason="missing pane destination")
         return Intent(action="join-pane", pane=first, target_window=dst, raw=p.raw)
 
     # move a window
@@ -307,6 +308,7 @@ def _b_move(p: Phrase) -> Intent:
         p.raw,
         "Move the window where? Try: 'move window 2 to monitor' "
         "or 'move this window into new session called api'.",
+        reason="missing window destination",
     )
 
 
@@ -322,14 +324,16 @@ def _b_kill(p: Phrase) -> Intent:
     if not name and p.marker:
         name = CURRENT
     if not name:
-        return clarify(p.raw, "Kill which session? Try: 'kill session old'.")
+        return clarify(p.raw, "Kill which session? Try: 'kill session old'.",
+                       reason="missing session target")
     return Intent(action="kill-session", session=name, raw=p.raw)
 
 
 def _b_attach(p: Phrase) -> Intent:
     name = p.prep.get("to") or (p.leftover[0] if p.leftover else None)
     if not name:
-        return clarify(p.raw, "Attach to which session? Try: 'attach dev'.")
+        return clarify(p.raw, "Attach to which session? Try: 'attach dev'.",
+                       reason="missing session target")
     return Intent(action="attach-session", session=name, raw=p.raw)
 
 
@@ -345,7 +349,8 @@ def _b_goto(p: Phrase) -> Intent:
         return Intent(action="select-window", window=str(p.numbers[0]), raw=p.raw)
     name = p.prep.get("to") or (p.leftover[0] if p.leftover else None)
     if not name:
-        return clarify(p.raw, "Switch to what? Try: 'switch to dev' or 'goto window 2'.")
+        return clarify(p.raw, "Switch to what? Try: 'switch to dev' or 'goto window 2'.",
+                       reason="missing target")
     return Intent(action="switch-client", session=name, raw=p.raw)
 
 
@@ -364,7 +369,8 @@ def _b_rename(p: Phrase) -> Intent:
     # "rename X to Y" -> Y is the new name; otherwise the trailing word is.
     new = p.prep["to"] if "to" in p.prep else _name_from(p)
     if not new:
-        return clarify(p.raw, "Rename to what? Try: 'rename window logs'.")
+        return clarify(p.raw, "Rename to what? Try: 'rename window logs'.",
+                       reason="missing new name")
     # Which one are we renaming? An explicit index wins, then a 'to' target.
     if p.numbers:
         old = str(p.numbers[0])
@@ -390,7 +396,8 @@ def _b_swap(p: Phrase) -> Intent:
     elif p.numbers and "to" in p.prep:
         a, b = str(p.numbers[0]), p.prep["to"]
     else:
-        return clarify(p.raw, "Swap which two? Try: 'swap windows 2 and 5'.")
+        return clarify(p.raw, "Swap which two? Try: 'swap windows 2 and 5'.",
+                       reason="missing two targets")
     if p.obj("pane"):
         return Intent(action="swap-pane", pane=a, target_pane=b, raw=p.raw)
     return Intent(action="swap-window", window=a, target_window=b, raw=p.raw)
@@ -399,7 +406,8 @@ def _b_swap(p: Phrase) -> Intent:
 def _b_join(p: Phrase) -> Intent:
     dst = p.prep.get("into") or p.prep.get("to") or (p.leftover[0] if p.leftover else None)
     if not dst:
-        return clarify(p.raw, "Join the pane into which window? Try: 'join pane into backend'.")
+        return clarify(p.raw, "Join the pane into which window? Try: 'join pane into backend'.",
+                       reason="missing destination window")
     src = str(p.numbers[0]) if p.numbers else CURRENT
     return Intent(action="join-pane", pane=src, target_window=dst, raw=p.raw)
 
@@ -410,7 +418,8 @@ def _b_break(p: Phrase) -> Intent:
 
 def _b_resize(p: Phrase) -> Intent:
     if not p.move_dir:
-        return clarify(p.raw, "Resize which way? Try: 'resize pane left 5'.")
+        return clarify(p.raw, "Resize which way? Try: 'resize pane left 5'.",
+                       reason="missing resize direction")
     amount = p.numbers[0] if p.numbers else 5
     return Intent(action="resize-pane", direction=p.move_dir, count=amount, raw=p.raw)
 
@@ -427,7 +436,8 @@ def _b_link(p: Phrase) -> Intent:
     src = str(p.numbers[0]) if p.numbers else (p.prep.get("from") or CURRENT)
     dst = p.prep.get("to") or (p.leftover[0] if p.leftover else None)
     if not dst:
-        return clarify(p.raw, "Link the window into which session? Try: 'link window 2 to logs'.")
+        return clarify(p.raw, "Link the window into which session? Try: 'link window 2 to logs'.",
+                       reason="missing destination session")
     return Intent(action="link-window", window=src, target_session=dst, raw=p.raw)
 
 
@@ -525,7 +535,8 @@ def _parse_pane_batch(text: str) -> Intent | None:
 def parse(text: str) -> Intent:
     """Parse English into a structured Intent. Pure/offline/deterministic."""
     if not text or not text.strip():
-        return clarify(text or "", "Say something like 'split vertically' or 'move window 2 to logs'.")
+        return clarify(text or "", "Say something like 'split vertically' or 'move window 2 to logs'.",
+                       reason="missing command verb")
 
     batch = _parse_pane_batch(text)
     if batch is not None:
@@ -535,9 +546,11 @@ def parse(text: str) -> Intent:
 
     if p.verb is None:
         # No verb but a bare session name + nothing else is too ambiguous.
-        return clarify(text, f"I couldn't find a tmux action in '{text.strip()}'. Try 'help'.")
+        return clarify(text, f"I couldn't find a tmux action in '{text.strip()}'. Try 'help'.",
+                       reason="no recognizable action")
 
     builder = _BUILDERS.get(p.verb)
     if builder is None:  # pragma: no cover - VERBS and _BUILDERS are kept in sync
-        return clarify(text, f"'{p.verb}' isn't wired up yet.")
+        return clarify(text, f"'{p.verb}' isn't wired up yet.",
+                       reason="unsupported verb")
     return builder(p)

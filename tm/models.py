@@ -45,6 +45,8 @@ class Intent:
     template: str | None = None
 
     clarify: str | None = None       # set => ask the user, do not execute
+    confidence: float = 1.0          # 0.0..1.0; lower means less certain
+    ambiguity_reason: str | None = None
     raw: str = ""                    # original input, for --explain
 
     @property
@@ -65,9 +67,11 @@ class Intent:
         return "\n".join(parts)
 
 
-def clarify(raw: str, msg: str) -> Intent:
+def clarify(raw: str, msg: str, *, reason: str | None = None) -> Intent:
     """Build an Intent that asks the user for clarification."""
-    return Intent(action="clarify", clarify=msg, raw=raw)
+    ambiguity = msg if reason is None else f"{reason}: {msg}"
+    return Intent(action="clarify", clarify=msg, confidence=0.0,
+                  ambiguity_reason=ambiguity, raw=raw)
 
 
 def expand_template(template: str, index: str) -> str:
